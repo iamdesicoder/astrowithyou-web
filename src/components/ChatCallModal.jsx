@@ -1,309 +1,311 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { PhoneOff, Send, ShieldAlert, Sparkles, Mic, MicOff, Video, VideoOff, Clock, Star } from 'lucide-react';
+import {
+  PhoneOff, Send, ShieldAlert, Sparkles, Mic, MicOff, Video, VideoOff,
+  Clock, Star, Minimize2, ShoppingBag, Award,
+} from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
-import { inspectMessageSafety } from '../services/safetyGuard';
-import KundliChartSvg from './KundliChartSvg';
+import { APP_CONFIG } from '../config/appConfig';
 
 export default function ChatCallModal() {
-  const { activeSession, walletBalance, finishConsultation, notify, setCrisisModal } = useAppState();
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [messages, setMessages] = useState([]);
+  const {
+    activeSession, setActiveSession, walletBalance, astromallProducts,
+    birthProfiles, setProKundliProfile, loyaltySecondsMap,
+    acceptSessionRingNow, cancelRingingSession, sendActiveSessionMessage,
+    recommendProductInSession, placeAstromallOrder, finishActiveConsultation,
+  } = useAppState();
+
   const [input, setInput] = useState('');
   const [muted, setMuted] = useState(false);
   const [camOn, setCamOn] = useState(true);
-  const [showKundli, setShowKundli] = useState(false);
+  const [showMallDrawer, setShowMallDrawer] = useState(false);
+  const [exitGuard, setExitGuard] = useState(false);
   const [ratingPrompt, setRatingPrompt] = useState(false);
   const [rating, setRating] = useState(5);
+  const [reviewText, setReviewText] = useState('');
   const videoRef = useRef(null);
   const bottomRef = useRef(null);
 
   useEffect(() => {
-    if (!activeSession) return;
-    setElapsedSec(0);
-    setRatingPrompt(false);
-    setMessages([
-      {
-        id: 'sys_1',
-        sender: 'system',
-        text: activeSession.freeTrial
-          ? 'Connected! Your 3-minute FREE first consultation timer has started. Anti-Bypass Contact Guard is active.'
-          : `Connected at ₹${activeSession.ratePerMin}/min. Atomic per-minute billing is synced with your Android & Web wallet.`,
-      },
-      {
-        id: 'ast_1',
-        sender: 'astrologer',
-        text: `Namaste! I am ${activeSession.astrologer.name}. Please share your question or birth details so I can examine your chart.`,
-      },
-    ]);
-
-    const timer = setInterval(() => {
-      setElapsedSec((s) => s + 1);
-    }, 1000);
-
-    let localStream;
-    if (activeSession.mode === 'video' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ video: true, audio: true })
-        .then((stream) => {
-          localStream = stream;
-          if (videoRef.current) videoRef.current.srcObject = stream;
-        })
-        .catch(() => {});
-    }
-
-    return () => {
-      clearInterval(timer);
-      localStream?.getTracks().forEach((t) => t.stop());
-    };
-  }, [activeSession]);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeSession?.messages?.length]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    if (!activeSession || activeSession.minimized || activeSession.mode !== 'video') return;
+    let stream;
+    if (navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((s) => {
+        stream = s;
+        if (videoRef.current) videoRef.current.srcObject = s;
+      }).catch(() => {});
+    }
+    return () => stream?.getTracks().forEach((t) => t.stop());
+  }, [activeSession?.id, activeSession?.minimized, activeSession?.mode]);
 
-  if (!activeSession) return null;
+  if (!activeSession || activeSession.minimized) return null;
 
-  const freeRemaining = activeSession.freeTrial ? Math.max(0, 180 - elapsedSec) : 0;
-  const billableSec = activeSession.freeTrial ? Math.max(0, elapsedSec - 180) : elapsedSec;
-  const billedInr = billableSec > 0 ? Math.ceil(billableSec / 60) * activeSession.ratePerMin : 0;
+  const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const freeRem = activeSession.freeTrial ? Math.max(0, APP_CONFIG.freeTrialSeconds - activeSession.elapsedSec) : 0;
+  const billableSec = activeSession.freeTrial ? Math.max(0, activeSession.elapsedSec - APP_CONFIG.freeTrialSeconds) : activeSession.elapsedSec;
+  const billedInr = activeSession.isPartnerDesk
+    ? Math.max(1, Math.ceil(activeSession.elapsedSec / 60)) * activeSession.ratePerMin
+    : billableSec > 0
+      ? Math.max(1, Math.ceil(billableSec / 60)) * activeSession.ratePerMin
+      : 0;
+  const partnerCountdown = activeSession.partnerSimLimitSec ? Math.max(0, activeSession.partnerSimLimitSec - activeSession.elapsedSec) : null;
 
-  const sendMsg = (e) => {
+  const loyalKey = `${activeSession.customerId}_${activeSession.realAstrologer.id}`;
+  const totalLoyaltySec = (loyaltySecondsMap[loyalKey] || 0) + activeSession.elapsedSec;
+  const isLoyal = totalLoyaltySec >= APP_CONFIG.loyalThresholdSeconds;
+
+  const handleSend = (e) => {
     e.preventDefault();
-    const check = inspectMessageSafety(input);
-    if (!check.allowed) {
-      if (check.type === 'crisis') {
-        setCrisisModal(true);
-      } else {
-        notify(check.reason, 'danger');
-      }
-      return;
-    }
-    const userText = input.trim();
-    setMessages((prev) => [...prev, { id: `u_${Date.now()}`, sender: 'user', text: userText }]);
-    setInput('');
-
-    setTimeout(() => {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          sender: 'astrologer',
-          text: `Looking closely at your Lagna and Jupiter transit regarding "${userText.slice(0, 48)}${userText.length > 48 ? '...' : ''}" — the upcoming 90-day window strongly favors steady decisions and clear communication.`,
-        },
-      ]);
-    }, 900);
+    if (sendActiveSessionMessage(input)) setInput('');
   };
 
-  const handleEndSession = () => {
-    if (!ratingPrompt) {
-      setRatingPrompt(true);
+  const handleEndClick = () => {
+    if (activeSession.elapsedSec < 60 && !exitGuard && !activeSession.freeTrial) {
+      setExitGuard(true);
       return;
     }
-    finishConsultation({
-      session: activeSession,
-      durationSec: elapsedSec,
-      billedInr,
-      messages,
-    });
+    setExitGuard(false);
+    setRatingPrompt(true);
   };
 
-  const fmt = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  // 60-Second Astrologer Join Ring Screen
+  if (activeSession.ringing) {
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-3xl glass-card p-6 border border-[#E5B23E]/40 text-center space-y-4">
+          <div className="w-20 h-20 mx-auto rounded-full gold-gradient flex items-center justify-center text-slate-950 text-2xl font-bold animate-pulse">
+            {activeSession.displayedAstrologer.avatarInitials}
+          </div>
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#F4C44E]">
+              Connecting to {activeSession.displayedAstrologer.name}...
+            </h2>
+            <p className="text-xs text-slate-300 mt-1">
+              60-second Astrologer Join Ring • Automatic 100% refund if astrologer does not join in <strong className="text-[#F4C44E]">{activeSession.ringSec}s</strong>
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 pt-2">
+            <button onClick={acceptSessionRingNow} className="w-full py-2.5 rounded-xl gold-gradient text-slate-950 font-bold text-sm cursor-pointer">
+              Simulate Astrologer Join Now
+            </button>
+            <button onClick={cancelRingingSession} className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-300 font-semibold text-xs cursor-pointer">
+              Cancel & Auto-Refund Hold (₹0 Charged)
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
-      >
-        <motion.div
-          initial={{ scale: 0.96, y: 18 }}
-          animate={{ scale: 1, y: 0 }}
-          className="w-full max-w-5xl h-[92vh] sm:h-[86vh] rounded-3xl glass-card overflow-hidden flex flex-col border border-[#E5B23E]/30 shadow-2xl"
-        >
-          {/* Top Bar */}
-          <div className="px-4 py-3 bg-[#090F1E]/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-white shadow-inner"
-                style={{ backgroundColor: activeSession.astrologer.accent }}
-              >
-                {activeSession.astrologer.avatarInitials}
-              </div>
-              <div>
-                <div className="font-semibold text-sm sm:text-base flex items-center gap-2">
-                  {activeSession.astrologer.name}
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300">
-                    Live {activeSession.mode}
-                  </span>
-                </div>
-                <div className="text-xs text-slate-400 flex items-center gap-2">
-                  <span>₹{activeSession.ratePerMin}/min</span>
-                  <span>•</span>
-                  <span>Wallet: ₹{Math.max(0, walletBalance - billedInr)}</span>
-                </div>
-              </div>
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-5xl h-[92vh] sm:h-[88vh] rounded-3xl glass-card overflow-hidden flex flex-col border border-[#E5B23E]/35 shadow-2xl">
+        {/* Top Studio Bar */}
+        <div className="px-4 py-3 bg-[#090F1E] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-white" style={{ backgroundColor: activeSession.displayedAstrologer.accent }}>
+              {activeSession.displayedAstrologer.avatarInitials}
             </div>
-
-            <div className="flex items-center gap-2">
-              <div className="px-3 py-1.5 rounded-xl bg-slate-900 border border-[#E5B23E]/30 text-xs font-mono flex items-center gap-1.5 text-[#F4C44E]">
-                <Clock className="w-3.5 h-3.5" />
-                {activeSession.freeTrial && freeRemaining > 0
-                  ? `FREE ${fmt(freeRemaining)}`
-                  : `${fmt(elapsedSec)} • ₹${billedInr}`}
+            <div>
+              <div className="font-bold text-sm flex flex-wrap items-center gap-2 text-white">
+                {activeSession.isPartnerDesk ? `${activeSession.customerName} (Client)` : activeSession.displayedAstrologer.name}
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300">
+                  Live {activeSession.mode}
+                </span>
+                {isLoyal && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E5B23E]/20 text-[#F4C44E] flex items-center gap-1">
+                    <Award className="w-3 h-3" /> Loyal Client (15m+)
+                  </span>
+                )}
               </div>
-              <button
-                onClick={() => setShowKundli((v) => !v)}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#F4C44E]" /> {showKundli ? 'Hide Chart' : 'Live Kundli'}
-              </button>
-              <button
-                onClick={handleEndSession}
-                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <PhoneOff className="w-3.5 h-3.5" /> End
-              </button>
+              <div className="text-xs text-slate-400">
+                ₹{activeSession.ratePerMin}/min • {activeSession.isPartnerDesk ? `Partner Desk 15:00 Timer (${fmt(partnerCountdown)} left)` : `Wallet Est: ₹${Math.max(0, walletBalance - billedInr)}`}
+              </div>
             </div>
           </div>
 
-          {/* Main Studio Body */}
-          <div className="flex-1 flex min-h-0 overflow-hidden">
-            {/* Chat / Video Column */}
-            <div className="flex-1 flex flex-col min-w-0">
-              {(activeSession.mode === 'video' || activeSession.mode === 'call') && (
-                <div className="p-3 bg-[#070B16] border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    {activeSession.mode === 'video' ? (
-                      <div className="w-28 h-20 rounded-xl overflow-hidden bg-slate-900 border border-[#E5B23E]/30">
-                        <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
-                      </div>
-                    ) : (
-                      <div className="w-12 h-12 rounded-full bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center animate-pulse">
-                        <Mic className="w-5 h-5 text-indigo-300" />
-                      </div>
-                    )}
-                    <div>
-                      <div className="text-xs font-semibold text-[#F4C44E]">
-                        Encrypted {activeSession.mode === 'video' ? 'HD Video' : 'Crystal Audio'} Stream Active
-                      </div>
-                      <div className="text-[11px] text-slate-400">Powered by unified Agora / WebRTC room</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="px-3 py-1.5 rounded-xl bg-slate-900 border border-[#E5B23E]/30 text-xs font-mono flex items-center gap-1.5 text-[#F4C44E]">
+              <Clock className="w-3.5 h-3.5" />
+              {activeSession.freeTrial && freeRem > 0 ? `FREE ${fmt(freeRem)}` : `${fmt(activeSession.elapsedSec)} • ₹${billedInr}`}
+            </div>
+            <button
+              onClick={() => setProKundliProfile(birthProfiles[0] || { name: activeSession.customerName, dob: '1999-09-07', tob: '14:45', city: 'New Delhi' })}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#F4C44E]" /> Pro Kundli
+            </button>
+            <button
+              onClick={() => setShowMallDrawer((v) => !v)}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1 cursor-pointer"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-emerald-400" /> AstroMall
+            </button>
+            <button
+              onClick={() => setActiveSession((s) => (s ? { ...s, minimized: true } : null))}
+              title="Minimize to Floating Bar"
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
+            <button
+              onClick={handleEndClick}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <PhoneOff className="w-3.5 h-3.5" /> End
+            </button>
+          </div>
+        </div>
+
+        {/* 1-Minute Exit Guard Banner */}
+        {exitGuard && (
+          <div className="px-4 py-2.5 bg-amber-500/15 border-b border-amber-400/40 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+            <span><strong>1-Minute Minimum Exit Guard:</strong> Ending before 01:00 still bills the upfront 1st minute (₹{activeSession.ratePerMin}). Continue ending?</span>
+            <div className="flex gap-2">
+              <button onClick={() => setExitGuard(false)} className="px-3 py-1 rounded-lg bg-slate-800 text-white cursor-pointer">Stay in Session</button>
+              <button onClick={() => { setExitGuard(false); setRatingPrompt(true); }} className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">Confirm End</button>
+            </div>
+          </div>
+        )}
+
+        {/* Studio Body */}
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          <div className="flex-1 flex flex-col min-w-0">
+            {(activeSession.mode === 'video' || activeSession.mode === 'call') && (
+              <div className="p-3 bg-[#070B16] border-b border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {activeSession.mode === 'video' ? (
+                    <div className="w-28 h-20 rounded-xl overflow-hidden bg-slate-900 border border-[#E5B23E]/30">
+                      <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setMuted((m) => !m)}
-                      className={`p-2 rounded-xl border text-xs cursor-pointer ${muted ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-slate-800 border-slate-700 text-slate-200'}`}
-                    >
-                      {muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                    </button>
-                    {activeSession.mode === 'video' && (
-                      <button
-                        onClick={() => setCamOn((c) => !c)}
-                        className={`p-2 rounded-xl border text-xs cursor-pointer ${!camOn ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-slate-800 border-slate-700 text-slate-200'}`}
-                      >
-                        {camOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
-                      </button>
-                    )}
+                  ) : (
+                    <div className="w-11 h-11 rounded-full bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center animate-pulse">
+                      <Mic className="w-5 h-5 text-indigo-300" />
+                    </div>
+                  )}
+                  <div className="text-xs">
+                    <div className="font-bold text-[#F4C44E]">Encrypted {activeSession.mode === 'video' ? 'HD Video' : 'Voice'} Connected</div>
+                    <div className="text-slate-400">FLAG_SECURE & Screenshot Protection active on Android • WebRTC Live</div>
                   </div>
                 </div>
-              )}
-
-              {/* Messages */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                {messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`flex ${m.sender === 'user' ? 'justify-end' : m.sender === 'system' ? 'justify-center' : 'justify-start'}`}
-                  >
-                    {m.sender === 'system' ? (
-                      <div className="px-3 py-1.5 rounded-full bg-[#E5B23E]/10 border border-[#E5B23E]/25 text-[11px] text-[#FAD97E] text-center flex items-center gap-1.5">
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                        <span>{m.text}</span>
-                      </div>
-                    ) : (
-                      <div
-                        className={`max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
-                          m.sender === 'user'
-                            ? 'gold-gradient text-slate-950 font-medium rounded-br-sm'
-                            : 'bg-slate-800/90 text-slate-100 border border-slate-700/70 rounded-bl-sm'
-                        }`}
-                      >
-                        {m.text}
-                      </div>
-                    )}
-                  </div>
-                ))}
-                <div ref={bottomRef} />
+                <div className="flex gap-2">
+                  <button onClick={() => setMuted((m) => !m)} className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 cursor-pointer">
+                    {muted ? <MicOff className="w-4 h-4 text-rose-400" /> : <Mic className="w-4 h-4" />}
+                  </button>
+                  {activeSession.mode === 'video' && (
+                    <button onClick={() => setCamOn((c) => !c)} className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 cursor-pointer">
+                      {camOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4 text-rose-400" />}
+                    </button>
+                  )}
+                </div>
               </div>
+            )}
 
-              {/* Composer or Rating Prompt */}
-              {ratingPrompt ? (
-                <div className="p-4 bg-[#090F1E] border-t border-[#E5B23E]/30 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-semibold text-[#F4C44E]">Rate your consultation with {activeSession.astrologer.name}</div>
-                    <div className="flex items-center gap-1 mt-1">
+            {/* Messages */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {activeSession.messages.map((m) => (
+                <div key={m.id} className={`flex ${m.sender === 'user' ? 'justify-end' : m.sender === 'system' ? 'justify-center' : 'justify-start'}`}>
+                  {m.sender === 'system' ? (
+                    <div className="px-3 py-1.5 rounded-full bg-[#E5B23E]/10 border border-[#E5B23E]/25 text-[11px] text-[#FAD97E] flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" /> <span>{m.text}</span>
+                    </div>
+                  ) : (
+                    <div className={`max-w-[82%] px-4 py-2.5 rounded-2xl text-sm space-y-2 ${m.sender === 'user' ? 'gold-gradient text-slate-950 font-medium' : 'bg-slate-800/95 text-slate-100 border border-slate-700'}`}>
+                      <div>{m.text}</div>
+                      {m.productCard && !activeSession.isPartnerDesk && (
+                        <button
+                          onClick={() => placeAstromallOrder(m.productCard)}
+                          className="w-full py-1.5 px-3 rounded-xl gold-gradient text-slate-950 font-bold text-xs cursor-pointer"
+                        >
+                          Buy Now in Chat — ₹{m.productCard.priceInr}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <div ref={bottomRef} />
+            </div>
+
+            {/* Rating Prompt or Composer */}
+            {ratingPrompt ? (
+              <div className="p-4 bg-[#090F1E] border-t border-[#E5B23E]/30 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-[#F4C44E]">
+                    {activeSession.isPartnerDesk ? 'Complete Partner Consultation' : `Rate ${activeSession.displayedAstrologer.name}`}
+                  </div>
+                  {!activeSession.isPartnerDesk && (
+                    <div className="flex items-center gap-1">
                       {[1, 2, 3, 4, 5].map((n) => (
-                        <button key={n} onClick={() => setRating(n)} className="p-1 cursor-pointer">
+                        <button key={n} onClick={() => setRating(n)} className="cursor-pointer">
                           <Star className={`w-5 h-5 ${n <= rating ? 'fill-[#F4C44E] text-[#F4C44E]' : 'text-slate-600'}`} />
                         </button>
                       ))}
                     </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setRatingPrompt(false)}
-                      className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 cursor-pointer"
-                    >
-                      Resume
-                    </button>
-                    <button
-                      onClick={handleEndSession}
-                      className="px-5 py-2 rounded-xl gold-gradient text-slate-950 text-xs font-bold cursor-pointer"
-                    >
-                      Submit & Sync Receipt (₹{billedInr})
-                    </button>
-                  </div>
+                  )}
                 </div>
-              ) : (
-                <form onSubmit={sendMsg} className="p-3 bg-[#090F1E] border-t border-slate-800 flex items-center gap-2">
+                {!activeSession.isPartnerDesk && (
                   <input
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder="Type message (Anti-Bypass Guard blocks phones, UPI & links)..."
-                    className="flex-1 bg-slate-900 border border-slate-700/80 focus:border-[#E5B23E] rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                    value={reviewText}
+                    onChange={(e) => setReviewText(e.target.value)}
+                    placeholder="Optional written review..."
+                    className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs outline-none"
                   />
-                  <button
-                    type="submit"
-                    className="px-4 py-2.5 rounded-xl gold-gradient text-slate-950 font-bold text-sm flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-4 h-4" /> <span className="hidden sm:inline">Send</span>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setRatingPrompt(false)} className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 cursor-pointer">
+                    Resume
                   </button>
-                </form>
-              )}
-            </div>
-
-            {/* Optional Side Kundli Drawer */}
-            {showKundli && (
-              <div className="hidden sm:flex w-80 border-l border-slate-800 bg-[#080D1B] p-4 flex-col overflow-y-auto">
-                <KundliChartSvg title="Client Birth Chart" />
-                <div className="mt-4 space-y-2 text-xs text-slate-300">
-                  <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
-                    <div className="text-[#F4C44E] font-semibold">Current Mahadasha</div>
-                    <div>Jupiter — Saturn (Ends Nov 2027)</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
-                    <div className="text-[#F4C44E] font-semibold">Lagna & Rashi</div>
-                    <div>Mesha Lagna • Karka Rashi (Pushya)</div>
-                  </div>
+                  <button
+                    onClick={() => {
+                      finishActiveConsultation(rating, reviewText);
+                      setRatingPrompt(false);
+                      setReviewText('');
+                    }}
+                    className="px-5 py-2 rounded-xl gold-gradient text-slate-950 text-xs font-bold cursor-pointer"
+                  >
+                    Finish & Sync Receipt (₹{billedInr})
+                  </button>
                 </div>
               </div>
+            ) : (
+              <form onSubmit={handleSend} className="p-3 bg-[#090F1E] border-t border-slate-800 flex items-center gap-2">
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="Type message (Anti-Bypass Guard blocks phones, UPI & links)..."
+                  className="flex-1 bg-slate-900 border border-slate-700 focus:border-[#E5B23E] rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                />
+                <button type="submit" className="px-4 py-2.5 rounded-xl gold-gradient text-slate-950 font-bold text-sm flex items-center gap-1.5 cursor-pointer">
+                  <Send className="w-4 h-4" /> Send
+                </button>
+              </form>
             )}
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+
+          {/* In-Chat AstroMall Drawer */}
+          {showMallDrawer && (
+            <div className="w-72 border-l border-slate-800 bg-[#080D1B] p-3.5 overflow-y-auto space-y-2.5">
+              <div className="text-xs font-bold text-[#F4C44E] uppercase">In-Chat AstroMall</div>
+              {astromallProducts.filter((p) => p.active && p.approvalStatus === 'approved').map((p) => (
+                <div key={p.id} className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+                  <div className="text-xs font-bold text-white">{p.name}</div>
+                  <div className="text-[11px] text-[#F4C44E] font-bold">₹{p.priceInr}</div>
+                  <button
+                    onClick={() => (activeSession.isPartnerDesk ? recommendProductInSession(p) : placeAstromallOrder(p))}
+                    className="w-full py-1.5 rounded-lg gold-gradient text-slate-950 font-bold text-[11px] cursor-pointer"
+                  >
+                    {activeSession.isPartnerDesk ? 'Recommend in Chat' : 'Order Now'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

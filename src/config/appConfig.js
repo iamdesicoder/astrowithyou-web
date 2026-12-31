@@ -1,11 +1,12 @@
 export const APP_CONFIG = {
   appName: 'Astro With You',
+  version: 'v13.0.0 (1:1 Web Parity)',
   tagline: 'Unlock Your Destiny Through the Stars',
-  subTagline: 'Thoughtful Vedic astrology, Kundli, Live Darbar & consultations — synced seamlessly across Web, Android, Phone & Tablet.',
+  subTagline: 'Live Vedic Astrology Consultations, 14-Tab Pro Kundli, 36-Guna Milan, Live Darbar & AstroMall — 100% synced across Web & Android.',
   websiteUrl: 'https://www.astrowithyou.com',
   supportPhone: '+91 70115 09225',
   supportEmail: 'pramod101083@gmail.com',
-  locationLabel: 'India — online consultations worldwide',
+  locationLabel: 'India — Online Consultations Worldwide',
   copyrightText: '© 2026 Astro With You. All rights reserved.',
 
   demoMode: (import.meta.env.VITE_DEMO_MODE ?? 'true') !== 'false',
@@ -17,6 +18,7 @@ export const APP_CONFIG = {
   demoAdminEmails: ['pramod101083@gmail.com', 'admin@astrowithyou.com'],
   demoAdminPassword: 'admin123',
   freeTrialSeconds: 180,
+  loyalThresholdSeconds: 900, // 15 mins cumulative
 };
 
 export const ASSISTANT_CHAT_CONFIG = {
@@ -49,3 +51,15 @@ export const ASSISTANT_CHAT_CONFIG = {
     },
   ],
 };
+
+export const INDIAN_STATES = [
+  'Delhi', 'Maharashtra', 'Karnataka', 'Uttar Pradesh', 'Gujarat',
+  'Tamil Nadu', 'West Bengal', 'Rajasthan', 'Telangana', 'Haryana',
+  'Punjab', 'Kerala', 'Madhya Pradesh', 'Bihar', 'Odisha',
+];
+
+export const ZODIAC_AVATARS = [
+  '♈ Aries', '♉ Taurus', '♊ Gemini', '♋ Cancer',
+  '♌ Leo', '♍ Virgo', '♎ Libra', '♏ Scorpio',
+  '♐ Sagittarius', '♑ Capricorn', '♒ Aquarius', '♓ Pisces',
+];

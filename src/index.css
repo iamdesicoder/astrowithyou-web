@@ -22,6 +22,11 @@
   }
 }
 
+html.light-theme body {
+  background-color: #F8FAFC;
+  color: #0F172A;
+}
+
 .font-display {
   font-family: var(--font-display);
 }
@@ -33,19 +38,32 @@
     linear-gradient(180deg, #070C18 0%, #0B1120 45%, #0D1528 100%);
 }
 
+html.light-theme .cosmic-bg {
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(229, 178, 62, 0.18), transparent 65%),
+    linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
+  color: #0F172A;
+}
+
 .glass-card {
-  background: linear-gradient(145deg, rgba(21, 32, 56, 0.78), rgba(13, 21, 39, 0.68));
+  background: linear-gradient(145deg, rgba(21, 32, 56, 0.84), rgba(13, 21, 39, 0.76));
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(229, 178, 62, 0.16);
+  border: 1px solid rgba(229, 178, 62, 0.18);
+}
+
+html.light-theme .glass-card {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(198, 144, 34, 0.28);
+  color: #0F172A;
 }
 
 .glass-card-hover {
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease;
+  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
 }
 .glass-card-hover:hover {
-  border-color: rgba(244, 196, 78, 0.42);
-  box-shadow: 0 18px 40px -16px rgba(229, 178, 62, 0.22);
+  border-color: rgba(244, 196, 78, 0.48);
+  box-shadow: 0 14px 32px -14px rgba(229, 178, 62, 0.24);
 }
 
 .gold-gradient {
@@ -56,25 +74,17 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
+  background: rgba(15, 23, 42, 0.35);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(229, 178, 62, 0.28);
+  background: rgba(229, 178, 62, 0.3);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(244, 196, 78, 0.55);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
 }

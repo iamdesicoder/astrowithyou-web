@@ -7,7 +7,6 @@ let socket = null;
 export async function connectUnifiedSocket(userId, role) {
   if (APP_CONFIG.demoMode) return null;
   if (socket && socket.connected) return socket;
-
   const token = await getAccessToken();
   socket = io(APP_CONFIG.backendUrl, {
     transports: ['websocket', 'polling'],
@@ -16,15 +15,9 @@ export async function connectUnifiedSocket(userId, role) {
     reconnectionAttempts: 10,
     reconnectionDelay: 1200,
   });
-
   socket.on('connect', () => {
     socket.emit('register_device_sync', { userId, role, platform: 'web' });
   });
-
-  return socket;
-}
-
-export function getSocket() {
   return socket;
 }
 

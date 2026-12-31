@@ -1,7 +1,7 @@
 {
   "name": "Astro With You",
   "short_name": "AstroWithYou",
-  "description": "Live Vedic Astrology Consultations, Kundli Analysis, Live Darbar & AstroMall synced across Web & Android.",
+  "description": "Live Vedic Astrology Consultations, 14-Tab Pro Kundli, 36-Guna Milan, Live Darbar & AstroMall.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0B1120",
